@@ -81,7 +81,7 @@ class LISTFoundationModelIT(LISTFoundationModelBackbone):
             raise ValueError("flow_xt and flow_t must be provided for rectified-flow decoding.")
 
         original_img = img
-        instruction_feature, _ = self.qwen_instruction_encoder(
+        _instruction_pooled, instruction_tokens = self.qwen_instruction_encoder(
             input_ids=instruction_llm_ids,
             attention_mask=instruction_llm_mask,
         )
@@ -95,7 +95,8 @@ class LISTFoundationModelIT(LISTFoundationModelBackbone):
             img=original_img,
             vision_last_hidden=vision_last_hidden,
             flow_t=flow_t,
-            instruction=instruction_feature,
+            instruction_tokens=instruction_tokens,
+            instruction_mask=instruction_llm_mask,
         )
 
 
@@ -110,7 +111,7 @@ def load_from_ckpt(
     qwen_model_path: str | None = None,
     qwen_lora_cfg: dict | None = None,
     qwen_dtype: str = "bf16",
-    decoder_version: int = 2,
+    decoder_version: int = 3,
     decoder_latent_channels: int = 256,
 ) -> LISTFoundationModelIT:
     if use_vision_decoder and not use_vision_decoder_weights:
@@ -182,7 +183,8 @@ def load_from_ckpt(
         logger.warning(f"Skipped {len(skipped)} incompatible checkpoint keys. First skipped keys: {skipped[:5]}")
     if use_vision_decoder_weights and decoder_ckpt_keys > 0 and loaded_decoder_keys == 0:
         logger.warning(
-            f"Detected incompatible legacy decoder weights in checkpoint. "
+            "Detected incompatible checkpoint decoder weights for VisionTextDecoder v3 "
+            "(tiny UNet + FiLM + token cross-attention). "
             f"Decoder v{listfmconfig.decoder_version} is randomly initialized."
         )
 

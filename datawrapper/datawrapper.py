@@ -19,17 +19,23 @@ METADATA_RESOLUTION = 512
 TRANSFORM_RESIZE = 256
 
 
+def _standardize_slice(
+    x: torch.Tensor,
+    eps: float = 1e-6,
+) -> torch.Tensor:
+    mean = x.mean(dim=(-2, -1), keepdim=True)
+    std = x.std(dim=(-2, -1), keepdim=True, unbiased=False).clamp_min(eps)
+    return (x - mean) / std
+
+
 def make_transform(
     resize_size: int = 256,
 ):
     to_tensor = v2.ToImage()
     resize = v2.Resize((resize_size, resize_size), antialias=True)
     to_float = v2.ToDtype(torch.float32, scale=True)
-    normalize = v2.Normalize(
-        mean=(0.485,),
-        std=(0.229,),
-    )
-    return v2.Compose([to_tensor, resize, to_float, normalize])
+    standardize = v2.Lambda(_standardize_slice)
+    return v2.Compose([to_tensor, resize, to_float, standardize])
 
 
 def _split_to_name(split: str) -> str:

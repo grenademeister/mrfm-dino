@@ -37,7 +37,7 @@ class LISTFMConfig:
     tokenizer_bpe: Path
     clip_emb_dim: int
     vision_dec_feat: int = 16
-    decoder_version: int = 2
+    decoder_version: int = 3
     decoder_latent_channels: int = 256
 
     def to_dict(self) -> dict:
@@ -271,5 +271,6 @@ class LISTFoundationModelBackbone(torch.nn.Module):
             img=flow_xt,
             vision_last_hidden=img_feat,
             flow_t=flow_t,
-            instruction=None,
+            instruction_tokens=None,
+            instruction_mask=None,
         )

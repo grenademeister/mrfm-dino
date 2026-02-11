@@ -85,8 +85,8 @@ class GeneralConfig:
     qwen_dtype: Literal["bf16", "fp16", "fp32"] = "bf16"
     freeze_backbone_encoders: bool = True
 
-    # Decoder v2
-    decoder_version: int = 2
+    # Decoder v3
+    decoder_version: int = 3
     decoder_latent_channels: int = 256
 
     # Rectified flow
