@@ -94,7 +94,6 @@ class GeneralConfig:
     # Rectified flow
     flow_t_min: float = 0.0
     flow_t_max: float = 1.0
-    flow_eval_t: float = 0.9
     flow_noise_std: float = 1.0
     flow_eval_steps: int = 20
     flow_eval_eps: float = 1e-4

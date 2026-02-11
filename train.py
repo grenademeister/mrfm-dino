@@ -2,6 +2,8 @@ import time
 import warnings
 from dataclasses import asdict
 from pathlib import Path
+import shutil
+import subprocess
 
 import torch
 from accelerate import Accelerator
@@ -28,6 +30,33 @@ from model.listfm_it import LISTFoundationModelIT, load_from_ckpt as load_it_fro
 from params import config
 
 warnings.filterwarnings("ignore")
+
+
+def _git_metadata(repo_dir: Path) -> tuple[str, str, str]:
+    git_candidates = [
+        shutil.which("git"),
+        str(Path.home() / ".conda/envs/torchenv/bin/git"),
+    ]
+    git_bin = next((candidate for candidate in git_candidates if candidate and Path(candidate).exists()), None)
+    if git_bin is None:
+        return "unknown", "unknown", "unknown"
+
+    def _run_git(args: list[str]) -> str:
+        try:
+            result = subprocess.run(
+                [git_bin, "-C", str(repo_dir), *args],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+        except Exception:
+            return "unknown"
+        return result.stdout.strip() if result.stdout else "unknown"
+
+    commit = _run_git(["rev-parse", "HEAD"])
+    branch = _run_git(["rev-parse", "--abbrev-ref", "HEAD"])
+    dirty = _run_git(["status", "--porcelain"])
+    return commit, branch, "true" if dirty not in {"", "unknown"} else ("unknown" if dirty == "unknown" else "false")
 
 
 def _model_lora_cfg() -> dict:
@@ -349,6 +378,10 @@ class Trainer:
             config_dict = asdict(config)
             for k in config_dict:
                 logger.info(f"{k}:{config_dict[k]}")
+            commit, branch, dirty = _git_metadata(Path(__file__).resolve().parent)
+            logger.info(f"git_branch:{branch}")
+            logger.info(f"git_commit:{commit}")
+            logger.info(f"git_dirty:{dirty}")
             if config.freeze_backbone_encoders:
                 logger.warning(
                     "freeze_backbone_encoders=True disables LoRA adapters for DINO/Qwen."
