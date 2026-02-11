@@ -349,6 +349,13 @@ class Trainer:
             config_dict = asdict(config)
             for k in config_dict:
                 logger.info(f"{k}:{config_dict[k]}")
+            if config.freeze_backbone_encoders:
+                logger.warning(
+                    "freeze_backbone_encoders=True disables LoRA adapters for DINO/Qwen."
+                )
+                logger.warning(
+                    "Qwen projection remains trainable."
+                )
 
     def _train(
         self,

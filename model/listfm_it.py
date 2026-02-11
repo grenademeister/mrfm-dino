@@ -165,7 +165,7 @@ def load_from_ckpt(
 
         if module_name == "vision_decoder":
             decoder_ckpt_keys += 1
-        if module_name not in {"vision_encoder", "bottleneck", "vision_decoder"}:
+        if module_name not in {"vision_encoder", "bottleneck", "vision_decoder", "qwen_instruction_encoder"}:
             continue
         if module_name == "vision_decoder" and not use_vision_decoder_weights:
             continue

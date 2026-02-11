@@ -68,22 +68,24 @@ class GeneralConfig:
     dino_model_name: str = "facebook/dinov3-vitb16-pretrain-lvd1689m"
     dino_adapter_path: str = ""
     dino_lora_r: int = 1
-    dino_lora_alpha: int = 8
-    dino_lora_dropout: float = 0.2
-    dino_lora_target_modules: str = "q_proj,k_proj,v_proj,o_proj"
+    dino_lora_alpha: int = 4
+    dino_lora_dropout: float = 0.05
+    dino_lora_target_modules: str = "q_proj,v_proj"
     dino_input_is_normalized: bool = True
 
     # Qwen instruction encoder
     qwen_model_path: str = "Qwen/Qwen2.5-0.5B-Instruct"
     qwen_adapter_path: str = ""
     qwen_lora_r: int = 1
-    qwen_lora_alpha: int = 8
-    qwen_lora_dropout: float = 0.2
-    qwen_lora_target_modules: str = "q_proj,k_proj,v_proj,o_proj"
+    qwen_lora_alpha: int = 4
+    qwen_lora_dropout: float = 0.05
+    qwen_lora_target_modules: str = "q_proj,v_proj"
     qwen_max_length: int = 128
     qwen_use_fast: bool = True
     qwen_dtype: Literal["bf16", "fp16", "fp32"] = "bf16"
-    freeze_backbone_encoders: bool = True
+    # If True, disables LoRA adapters and freezes encoder stacks.
+    # Qwen projection remains trainable in both modes.
+    freeze_backbone_encoders: bool = False
 
     # Decoder v3
     decoder_version: int = 3

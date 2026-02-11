@@ -47,8 +47,6 @@ class QwenInstructionEncoder(nn.Module):
 
         hidden_size = self.model.config.hidden_size
         self.proj = nn.Linear(hidden_size, embed_dim, bias=False)
-        if not self.enabled:
-            self.proj.weight.requires_grad_(False)
 
     def forward(
         self,
