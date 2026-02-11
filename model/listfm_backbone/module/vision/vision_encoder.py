@@ -108,39 +108,20 @@ class VisionEncoder(nn.Module):
     def forward(
         self,
         x: torch.Tensor,
-        return_intermediates: bool = True,
-    ) -> tuple[torch.Tensor, list[torch.Tensor]] | torch.Tensor:
+    ) -> torch.Tensor:
         pixel_values = self._prepare_inputs(x)
         outputs = self.encoder(
             pixel_values=pixel_values,
-            output_hidden_states=return_intermediates,
+            output_hidden_states=False,
             return_dict=True,
         )
         num_register_tokens = getattr(self.encoder.config, "num_register_tokens", 0)
-        if not return_intermediates:
-            patch_tokens = get_patch_tokens(outputs.last_hidden_state, num_register_tokens)
-            return patch_tokens_to_map(patch_tokens)
-
-        hidden_states = getattr(outputs, "hidden_states", None)
-        if hidden_states is None:
-            raise RuntimeError("Vision encoder did not return hidden states.")
-
-        intermediate_maps = [
-            patch_tokens_to_map(get_patch_tokens(hidden_state, num_register_tokens))
-            for hidden_state in hidden_states
-        ]
-        if len(intermediate_maps) < 13:
-            raise RuntimeError(f"Expected at least 13 hidden states, got {len(intermediate_maps)}.")
-        if len(intermediate_maps) > 13:
-            intermediate_maps = intermediate_maps[:13]
-
-        final_map = patch_tokens_to_map(get_patch_tokens(outputs.last_hidden_state, num_register_tokens))
-        return final_map, intermediate_maps
+        patch_tokens = get_patch_tokens(outputs.last_hidden_state, num_register_tokens)
+        return patch_tokens_to_map(patch_tokens)
 
 
 if __name__ == "__main__":
     model = VisionEncoder()
     x = torch.randn(2, 2, 512, 512)
-    out, intermediates = model(x, return_intermediates=True)
+    out = model(x)
     print(f"out shape: {out.shape}")
-    print(f"intermediate layers: {len(intermediates)}")

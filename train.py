@@ -24,10 +24,6 @@ from core_funcs import (
 )
 from datawrapper.datawrapper import LoaderConfig, get_data_wrapper_loader
 from model.listfm_backbone import LISTFMConfig
-from model.listfm_decoder_pretrain import (
-    LISTFoundationModelDecoderPretrain,
-    load_from_ckpt as load_decoder_pretrain_from_ckpt,
-)
 from model.listfm_it import LISTFoundationModelIT, load_from_ckpt as load_it_from_ckpt
 from params import config
 
@@ -69,14 +65,10 @@ class Trainer:
 
     @staticmethod
     def _model_cls():
-        if config.model_variant == "decoder_pretrain":
-            return LISTFoundationModelDecoderPretrain
         return LISTFoundationModelIT
 
     @staticmethod
     def _model_loader():
-        if config.model_variant == "decoder_pretrain":
-            return load_decoder_pretrain_from_ckpt
         return load_it_from_ckpt
 
     def __init__(
@@ -214,12 +206,11 @@ class Trainer:
             if stored_epoch is not None:
                 self.start_epoch = int(stored_epoch) + 1
 
-            listfmconfig = LISTFMConfig(**self.resume_state["model_config"])
+            listfmconfig = LISTFMConfig.from_dict(self.resume_state["model_config"])
             listfmconfig.text_enc_pretrained = None
+            listfmconfig.img_in_chan = 1
             listfmconfig.decoder_version = config.decoder_version
             listfmconfig.decoder_latent_channels = config.decoder_latent_channels
-            listfmconfig.decoder_conditioned_blocks = config.decoder_conditioned_blocks
-            listfmconfig.decoder_checkpoint_blocks = config.decoder_checkpoint_blocks
             self.network = self._model_cls()(
                 listfmconfig,
                 use_vision_decoder=True,
@@ -245,19 +236,8 @@ class Trainer:
                 qwen_dtype=config.qwen_dtype,
                 decoder_version=config.decoder_version,
                 decoder_latent_channels=config.decoder_latent_channels,
-                decoder_conditioned_blocks=config.decoder_conditioned_blocks,
-                decoder_checkpoint_blocks=config.decoder_checkpoint_blocks,
                 **_model_lora_cfg(),
             )
-
-        if config.model_variant == "decoder_pretrain":
-            for param in self.network.parameters():
-                param.requires_grad_(False)
-            for param in self.network.vision_decoder.parameters():
-                param.requires_grad_(True)
-            if getattr(self.network, "decoder_input_proj", None) is not None:
-                for param in self.network.decoder_input_proj.parameters():
-                    param.requires_grad_(True)
 
         if not config.grad_encoder:
             for param in self.network.vision_encoder.parameters():
@@ -285,7 +265,6 @@ class Trainer:
             qwen_model_path=config.qwen_model_path,
             qwen_max_length=config.qwen_max_length,
             qwen_use_fast=config.qwen_use_fast,
-            img_in_chan=int(self.network.listfmconfig.img_in_chan),
         )
 
         train_loader_cfg = LoaderConfig(

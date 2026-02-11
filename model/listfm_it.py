@@ -55,17 +55,10 @@ class LISTFoundationModelIT(LISTFoundationModelBackbone):
         if use_vision_decoder:
             self.vision_decoder = VisionTextDecoder(
                 out_chans=1,
-                encoder_feature_chans=listfmconfig.bottleneck_width,
                 dino_feature_chans=encoder_hidden_size,
-                feature_chans=listfmconfig.vision_enc_feat,
-                decoder_feature_chans=listfmconfig.vision_dec_feat,
-                num_pool_layers=listfmconfig.vision_enc_pool,
-                image_width=listfmconfig.vision_img_w,
+                feature_chans=listfmconfig.vision_dec_feat,
                 instruction_dim=listfmconfig.clip_emb_dim,
-                input_chans=listfmconfig.img_in_chan,
                 latent_chans=listfmconfig.decoder_latent_channels,
-                conditioned_blocks=listfmconfig.decoder_conditioned_blocks,
-                checkpoint_blocks=listfmconfig.decoder_checkpoint_blocks,
             )
 
     def forward(
@@ -96,17 +89,11 @@ class LISTFoundationModelIT(LISTFoundationModelBackbone):
         img = self._preprocess_image(img=img)
         enc_ctx = nullcontext() if grad_encoder else torch.no_grad()
         with enc_ctx:
-            _, dino_intermediates = self.vision_encoder(x=img, return_intermediates=True)
-        expected_blocks = int(self.listfmconfig.decoder_conditioned_blocks)
-        if len(dino_intermediates) < expected_blocks:
-            raise RuntimeError(
-                f"Expected at least {expected_blocks} DINO intermediate features, got {len(dino_intermediates)}."
-            )
-        dino_intermediates = dino_intermediates[-expected_blocks:]
+            vision_last_hidden = self.vision_encoder(x=img)
         return self.vision_decoder(
             flow_xt=flow_xt,
             img=original_img,
-            dino_intermediates=dino_intermediates,
+            vision_last_hidden=vision_last_hidden,
             flow_t=flow_t,
             instruction=instruction_feature,
         )
@@ -125,8 +112,6 @@ def load_from_ckpt(
     qwen_dtype: str = "bf16",
     decoder_version: int = 2,
     decoder_latent_channels: int = 256,
-    decoder_conditioned_blocks: int = 13,
-    decoder_checkpoint_blocks: bool = True,
 ) -> LISTFoundationModelIT:
     if use_vision_decoder and not use_vision_decoder_weights:
         logger.warning(
@@ -146,12 +131,11 @@ def load_from_ckpt(
     if "model_state_dict" not in ckpt or "model_config" not in ckpt:
         raise KeyError("Invalid checkpoint format")
 
-    listfmconfig = LISTFMConfig(**ckpt["model_config"])
+    listfmconfig = LISTFMConfig.from_dict(ckpt["model_config"])
     listfmconfig.text_enc_pretrained = None
+    listfmconfig.img_in_chan = 1
     listfmconfig.decoder_version = decoder_version
     listfmconfig.decoder_latent_channels = decoder_latent_channels
-    listfmconfig.decoder_conditioned_blocks = decoder_conditioned_blocks
-    listfmconfig.decoder_checkpoint_blocks = decoder_checkpoint_blocks
 
     model = LISTFoundationModelIT(
         listfmconfig,

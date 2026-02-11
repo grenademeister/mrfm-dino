@@ -29,7 +29,6 @@ class GeneralConfig:
     tb_log_batch: bool = True
     tb_test_image_count: int = 10
     tb_log_tail_lines: int = 80
-    model_variant: Literal["it", "decoder_pretrain"] = "it"
 
     # Runtime QoL
     test_run_steps: int = 0
@@ -89,8 +88,6 @@ class GeneralConfig:
     # Decoder v2
     decoder_version: int = 2
     decoder_latent_channels: int = 256
-    decoder_conditioned_blocks: int = 4
-    decoder_checkpoint_blocks: bool = True
 
     # Rectified flow
     flow_t_min: float = 0.0

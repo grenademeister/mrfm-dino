@@ -39,8 +39,6 @@ class LISTFMConfig:
     vision_dec_feat: int = 16
     decoder_version: int = 2
     decoder_latent_channels: int = 256
-    decoder_conditioned_blocks: int = 13
-    decoder_checkpoint_blocks: bool = True
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -54,6 +52,8 @@ class LISTFMConfig:
     def from_dict(cls, d: dict) -> "LISTFMConfig":
         d = dict(d)
         d.pop("_base_path", None)
+        allowed_keys = set(cls.__dataclass_fields__.keys())
+        d = {k: v for k, v in d.items() if k in allowed_keys}
         if "tokenizer_bpe" in d:
             d["tokenizer_bpe"] = Path(d["tokenizer_bpe"])
         if "text_enc_pretrained" in d and d["text_enc_pretrained"] is not None:
@@ -81,6 +81,7 @@ class LISTFoundationModelBackbone(torch.nn.Module):
 
         self._parameter_check(listfmconfig=listfmconfig)
         self.listfmconfig = listfmconfig
+        self.listfmconfig.img_in_chan = 1
 
         dino_lora_cfg = {} if dino_lora_cfg is None else dino_lora_cfg
         self.vision_encoder = VisionEncoder(
@@ -186,11 +187,11 @@ class LISTFoundationModelBackbone(torch.nn.Module):
     def encode_image(
         self,
         img: Tensor,
-    ) -> tuple[Tensor, list[Tensor]]:
+    ) -> Tensor:
         img = self._preprocess_image(img)
-        img_full_feature, intermediate_features = self.vision_encoder(x=img, return_intermediates=True)
+        img_full_feature = self.vision_encoder(x=img)
         validate_tensor_dimensions([img_full_feature], 4)
-        return img_full_feature, intermediate_features
+        return img_full_feature
 
     def fuse_modalities(
         self,
@@ -208,16 +209,16 @@ class LISTFoundationModelBackbone(torch.nn.Module):
         self,
         img: Tensor,
         use_backbone: bool = True,
-    ) -> tuple[Tensor, list[Tensor]]:
+    ) -> Tensor:
         validate_tensors([img])
         validate_tensor_dimensions([img], 4)
         validate_tensor_channels(img, self.listfmconfig.img_in_chan)
 
-        img_full_feature, stack_feature = self.encode_image(img=img)
+        img_full_feature = self.encode_image(img=img)
         if use_backbone:
             img_full_feature = self.fuse_modalities(img_feat=img_full_feature)
 
-        return img_full_feature, stack_feature
+        return img_full_feature
 
     def qc(self) -> None:
         logger.debug("QC start.")
@@ -227,13 +228,13 @@ class LISTFoundationModelBackbone(torch.nn.Module):
             self.listfmconfig.vision_img_w,
             self.listfmconfig.vision_img_w,
         )
-        img_full_feature, stack_feature = self.inference(img=img)
+        # Decoder expects raw vision-encoder final map, not bottleneck-fused features.
+        img_full_feature = self.inference(img=img, use_backbone=False)
         logger.debug(f"img_full_feature size: {img_full_feature.shape}")
 
-        if self.vision_decoder is not None and hasattr(self.vision_decoder, "conditioned_blocks") and img_full_feature.dim() == 4:
+        if self.vision_decoder is not None and hasattr(self.vision_decoder, "dino_feature_chans") and img_full_feature.dim() == 4:
             recon_img = self.decode_image(
                 img_feat=img_full_feature,
-                stack=stack_feature.copy(),
             )
             logger.debug(f"recon_img size: {recon_img.shape}")
             if recon_img.shape != img.shape:
@@ -244,7 +245,6 @@ class LISTFoundationModelBackbone(torch.nn.Module):
     def decode_image(
         self,
         img_feat: torch.Tensor,
-        stack: list[torch.Tensor],
         flow_xt: torch.Tensor | None = None,
         flow_t: torch.Tensor | None = None,
         global_cond: torch.Tensor | None = None,
@@ -252,8 +252,8 @@ class LISTFoundationModelBackbone(torch.nn.Module):
         del global_cond
         if self.vision_decoder is None:
             raise RuntimeError("Vision decoder not enabled.")
-        if not hasattr(self.vision_decoder, "conditioned_blocks"):
-            raise RuntimeError("decode_image in backbone is only supported for VisionTextDecoder V2.")
+        if not hasattr(self.vision_decoder, "dino_feature_chans"):
+            raise RuntimeError("decode_image in backbone is only supported for VisionTextDecoder.")
         if img_feat.dim() != 4:
             raise ValueError("VisionDecoder expects 4D (B, H, W, C) features.")
         if flow_xt is None:
@@ -269,7 +269,7 @@ class LISTFoundationModelBackbone(torch.nn.Module):
         return self.vision_decoder.forward(
             flow_xt=flow_xt,
             img=flow_xt,
-            dino_intermediates=stack,
+            vision_last_hidden=img_feat,
             flow_t=flow_t,
             instruction=None,
         )

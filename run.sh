@@ -2,7 +2,7 @@
 set -euo pipefail
 
 USER_NAME=$(whoami)
-ROOT_DIR="/home/$USER_NAME/fm2026/mrfm-intern/code_it_dino_llm"
+ROOT_DIR="/home/$USER_NAME/fm2026/dino"
 LOG_ROOT="${RUN_DIR:-$ROOT_DIR/logs}"
 mkdir -p "$LOG_ROOT"
 
@@ -21,8 +21,8 @@ export RUN_DIR="$LOG_ROOT"
 export TRAIN_ITER=1
 
 GPU="${GPU:-0,1,2}"
-TRAIN_BATCH="${TRAIN_BATCH:-48}"
-VALID_BATCH="${VALID_BATCH:-48}"
+TRAIN_BATCH="${TRAIN_BATCH:-80}"
+VALID_BATCH="${VALID_BATCH:-80}"
 TEST_RUN_STEPS="${TEST_RUN_STEPS:-0}"
 PRETRAINED_CKPT="${PRETRAINED_CKPT:-/home/intern2/fm2026/mrfm-intern/code_it_dino_llm/logs/00010_train/checkpoints/checkpoint_latest.ckpt}"
 

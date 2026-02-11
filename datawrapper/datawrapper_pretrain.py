@@ -21,21 +21,14 @@ TRANSFORM_RESIZE = 256
 
 def make_transform(
     resize_size: int = 256,
-    out_channels: int = 3,
 ):
     to_tensor = v2.ToImage()
     resize = v2.Resize((resize_size, resize_size), antialias=True)
     to_float = v2.ToDtype(torch.float32, scale=True)
-    if out_channels == 1:
-        normalize = v2.Normalize(
-            mean=(0.485,),
-            std=(0.229,),
-        )
-    else:
-        normalize = v2.Normalize(
-            mean=(0.485, 0.456, 0.406),
-            std=(0.229, 0.224, 0.225),
-        )
+    normalize = v2.Normalize(
+        mean=(0.485,),
+        std=(0.229,),
+    )
     return v2.Compose([to_tensor, resize, to_float, normalize])
 
 
@@ -116,7 +109,6 @@ class LoaderConfig:
     qwen_model_path: str
     qwen_max_length: int
     qwen_use_fast: bool
-    img_in_chan: int
 
 
 class DataWrapper(Dataset):
@@ -129,7 +121,6 @@ class DataWrapper(Dataset):
     qwen_max_length: int
     qwen_use_fast: bool
     qwen_tokenizer: "AutoTokenizer | None"
-    img_in_chan: int
 
     def __init__(
         self,
@@ -146,7 +137,6 @@ class DataWrapper(Dataset):
         qwen_model_path: str,
         qwen_max_length: int,
         qwen_use_fast: bool,
-        img_in_chan: int,
     ):
         super().__init__()
 
@@ -159,9 +149,6 @@ class DataWrapper(Dataset):
         self.qwen_max_length = qwen_max_length
         self.qwen_use_fast = qwen_use_fast
         self.qwen_tokenizer = None
-        self.img_in_chan = int(img_in_chan)
-        if self.img_in_chan not in {1, 3}:
-            raise ValueError(f"img_in_chan must be 1 or 3, got {self.img_in_chan}.")
 
         split_name = _split_to_name(split)
         split_dir = f"{split_name}_{METADATA_RESOLUTION}"
@@ -219,7 +206,7 @@ class DataWrapper(Dataset):
             total_list = total_list if split == "train" else total_list[:200]
 
         self.file_list = total_list
-        self.transform = make_transform(TRANSFORM_RESIZE, out_channels=self.img_in_chan)
+        self.transform = make_transform(TRANSFORM_RESIZE)
 
         if self.qwen_model_path:
             if AutoTokenizer is None:
@@ -243,9 +230,8 @@ class DataWrapper(Dataset):
     ):
         sample = self.file_list[idx]
 
-        mode = "L" if self.img_in_chan == 1 else "RGB"
-        img = self.transform(Image.open(sample["label"]).convert(mode))
-        tgt = self.transform(Image.open(sample["label"]).convert(mode))
+        img = self.transform(Image.open(sample["label"]).convert("L"))
+        tgt = self.transform(Image.open(sample["label"]).convert("L"))
 
         if self.training_mode:
             if random.random() < prob_half:
@@ -305,7 +291,6 @@ def get_data_wrapper_loader(
         qwen_model_path=loader_cfg.qwen_model_path,
         qwen_max_length=loader_cfg.qwen_max_length,
         qwen_use_fast=loader_cfg.qwen_use_fast,
-        img_in_chan=loader_cfg.img_in_chan,
     )
 
     dataloader = DataLoader(
