@@ -48,7 +48,6 @@ class InstructionCrossAttention(nn.Module):
         hidden_dim: int,
         token_dim: int,
         num_heads: int = 4,
-        max_tokens: int = 32,
     ) -> None:
         super().__init__()
         if hidden_dim % num_heads != 0:
@@ -56,47 +55,13 @@ class InstructionCrossAttention(nn.Module):
         self.hidden_dim = hidden_dim
         self.num_heads = num_heads
         self.head_dim = hidden_dim // num_heads
-        self.max_tokens = max_tokens
 
+        self.norm_x = nn.LayerNorm(hidden_dim)
+        self.norm_inst = nn.LayerNorm(token_dim)
         self.q_proj = nn.Linear(hidden_dim, hidden_dim, bias=False)
         self.k_proj = nn.Linear(token_dim, hidden_dim, bias=False)
         self.v_proj = nn.Linear(token_dim, hidden_dim, bias=False)
         self.out_proj = nn.Linear(hidden_dim, hidden_dim, bias=False)
-
-    def _truncate_tokens(
-        self,
-        instruction_tokens: torch.Tensor,
-        instruction_mask: torch.Tensor | None,
-    ) -> tuple[torch.Tensor, torch.Tensor]:
-        if instruction_tokens.dim() != 3:
-            raise ValueError("instruction_tokens must be a 3D tensor of shape (B, N, D).")
-        batch, seqlen, token_dim = instruction_tokens.shape
-        if seqlen == 0:
-            raise ValueError("instruction_tokens sequence length cannot be zero.")
-
-        max_tokens = min(self.max_tokens, seqlen)
-        selected_tokens = instruction_tokens.new_zeros((batch, max_tokens, token_dim))
-        selected_mask = torch.zeros((batch, max_tokens), dtype=torch.bool, device=instruction_tokens.device)
-
-        if instruction_mask is None:
-            selected_tokens.copy_(instruction_tokens[:, :max_tokens])
-            selected_mask.fill_(True)
-            return selected_tokens, selected_mask
-
-        if instruction_mask.dim() != 2 or instruction_mask.shape[:2] != (batch, seqlen):
-            raise ValueError("instruction_mask must be a 2D tensor of shape (B, N) matching instruction_tokens.")
-
-        mask_bool = instruction_mask.to(device=instruction_tokens.device, dtype=torch.bool)
-        for idx in range(batch):
-            valid_idx = torch.nonzero(mask_bool[idx], as_tuple=False).squeeze(-1)
-            if valid_idx.numel() == 0:
-                continue
-            valid_idx = valid_idx[:max_tokens]
-            count = int(valid_idx.numel())
-            selected_tokens[idx, :count] = instruction_tokens[idx, valid_idx]
-            selected_mask[idx, :count] = True
-
-        return selected_tokens, selected_mask
 
     def forward(
         self,
@@ -109,30 +74,36 @@ class InstructionCrossAttention(nn.Module):
         if x_map.shape[1] != self.hidden_dim:
             raise ValueError(f"x_map channels must be {self.hidden_dim}, got {x_map.shape[1]}.")
 
-        tokens = instruction_tokens.to(device=x_map.device, dtype=x_map.dtype)
-        selected_tokens, selected_mask = self._truncate_tokens(tokens, instruction_mask)
-        if not bool(selected_mask.any().item()):
-            return torch.zeros_like(x_map)
+        if instruction_tokens.dim() != 3:
+            raise ValueError("instruction_tokens must be a 3D tensor of shape (B, N, D).")
 
-        no_valid = ~selected_mask.any(dim=1)
-        if bool(no_valid.any().item()):
-            selected_mask = selected_mask.clone()
-            selected_tokens = selected_tokens.clone()
-            selected_mask[no_valid, 0] = True
-            selected_tokens[no_valid, 0] = 0.0
+        tokens = instruction_tokens.to(device=x_map.device, dtype=x_map.dtype)
+        tokens = self.norm_inst(tokens)
+
+        selected_mask: torch.Tensor | None = None
+        if instruction_mask is not None:
+            if instruction_mask.dim() != 2 or instruction_mask.shape[:2] != tokens.shape[:2]:
+                raise ValueError("instruction_mask must be a 2D tensor of shape (B, N) matching instruction_tokens.")
+            selected_mask = instruction_mask.to(device=tokens.device, dtype=torch.bool)
+            if not bool(selected_mask.any().item()):
+                return x_map
+            tokens = tokens * selected_mask.unsqueeze(-1).to(tokens.dtype)
 
         batch, chans, height, width = x_map.shape
         x_tokens = x_map.flatten(2).transpose(1, 2)
+        x_tokens = self.norm_x(x_tokens)
         q = self.q_proj(x_tokens)
-        k = self.k_proj(selected_tokens)
-        v = self.v_proj(selected_tokens)
+        k = self.k_proj(tokens)
+        v = self.v_proj(tokens)
 
         q = q.view(batch, q.shape[1], self.num_heads, self.head_dim).transpose(1, 2)
         k = k.view(batch, k.shape[1], self.num_heads, self.head_dim).transpose(1, 2)
         v = v.view(batch, v.shape[1], self.num_heads, self.head_dim).transpose(1, 2)
 
-        attn_bias = torch.zeros((batch, 1, 1, k.shape[2]), dtype=q.dtype, device=q.device)
-        attn_bias = attn_bias.masked_fill(~selected_mask.view(batch, 1, 1, -1), float("-inf"))
+        attn_bias = None
+        if selected_mask is not None:
+            attn_bias = torch.zeros((batch, 1, 1, k.shape[2]), dtype=q.dtype, device=q.device)
+            attn_bias = attn_bias.masked_fill(~selected_mask.view(batch, 1, 1, -1), float("-inf"))
 
         attended = F.scaled_dot_product_attention(
             q,
@@ -144,7 +115,7 @@ class InstructionCrossAttention(nn.Module):
         )
         attended = attended.transpose(1, 2).contiguous().view(batch, x_tokens.shape[1], chans)
         attended = self.out_proj(attended)
-        return attended.transpose(1, 2).reshape(batch, chans, height, width)
+        return x_map + attended.transpose(1, 2).reshape(batch, chans, height, width)
 
 
 class VisionTextDecoder(nn.Module):
@@ -193,13 +164,18 @@ class VisionTextDecoder(nn.Module):
 
         self.mid1 = FiLMResBlock(chans=bottleneck_chans, cond_dim=cond_dim)
         self.mid2 = FiLMResBlock(chans=bottleneck_chans, cond_dim=cond_dim)
-        self.text_cross_attn = (
-            InstructionCrossAttention(
-                hidden_dim=bottleneck_chans,
-                token_dim=int(instruction_dim),
-                num_heads=4,
-                max_tokens=32,
-            )
+        self.inst_attn_enc1 = (
+            InstructionCrossAttention(hidden_dim=base_chans, token_dim=int(instruction_dim), num_heads=4)
+            if instruction_dim is not None
+            else None
+        )
+        self.inst_attn_enc2 = (
+            InstructionCrossAttention(hidden_dim=mid_chans, token_dim=int(instruction_dim), num_heads=4)
+            if instruction_dim is not None
+            else None
+        )
+        self.inst_attn_mid = (
+            InstructionCrossAttention(hidden_dim=bottleneck_chans, token_dim=int(instruction_dim), num_heads=4)
             if instruction_dim is not None
             else None
         )
@@ -211,6 +187,16 @@ class VisionTextDecoder(nn.Module):
         self.up1 = nn.Conv2d(mid_chans, base_chans, kernel_size=3, padding=1)
         self.fuse1 = nn.Conv2d(base_chans + base_chans, base_chans, kernel_size=1)
         self.dec1 = FiLMResBlock(chans=base_chans, cond_dim=cond_dim)
+        self.inst_attn_dec2 = (
+            InstructionCrossAttention(hidden_dim=mid_chans, token_dim=int(instruction_dim), num_heads=4)
+            if instruction_dim is not None
+            else None
+        )
+        self.inst_attn_dec1 = (
+            InstructionCrossAttention(hidden_dim=base_chans, token_dim=int(instruction_dim), num_heads=4)
+            if instruction_dim is not None
+            else None
+        )
 
         self.out_norm = nn.GroupNorm(_group_norm_count(base_chans), base_chans)
         self.out_head = nn.Conv2d(base_chans, 1, kernel_size=3, padding=1)
@@ -275,11 +261,19 @@ class VisionTextDecoder(nn.Module):
 
         x = x + self._resize_like(vis_bias_64, x.shape[-2:])
         x = self.enc1(x, cond)
+        if instruction_tokens is not None:
+            if self.inst_attn_enc1 is None:
+                raise RuntimeError("instruction_dim must be set when instruction_tokens are provided.")
+            x = self.inst_attn_enc1(x_map=x, instruction_tokens=instruction_tokens, instruction_mask=instruction_mask)
         skip1 = x
 
         x = self.down1(x)
         x = x + self._resize_like(vis_bias_128, x.shape[-2:])
         x = self.enc2(x, cond)
+        if instruction_tokens is not None:
+            if self.inst_attn_enc2 is None:
+                raise RuntimeError("instruction_dim must be set when instruction_tokens are provided.")
+            x = self.inst_attn_enc2(x_map=x, instruction_tokens=instruction_tokens, instruction_mask=instruction_mask)
         skip2 = x
 
         x = self.down2(x)
@@ -288,9 +282,9 @@ class VisionTextDecoder(nn.Module):
         x = self.mid2(x, cond)
 
         if instruction_tokens is not None:
-            if self.text_cross_attn is None:
+            if self.inst_attn_mid is None:
                 raise RuntimeError("instruction_dim must be set when instruction_tokens are provided.")
-            x = x + self.text_cross_attn(
+            x = self.inst_attn_mid(
                 x_map=x,
                 instruction_tokens=instruction_tokens,
                 instruction_mask=instruction_mask,
@@ -301,12 +295,20 @@ class VisionTextDecoder(nn.Module):
         x = self.fuse2(torch.cat([x, skip2], dim=1))
         x = x + self._resize_like(vis_bias_128, x.shape[-2:])
         x = self.dec2(x, cond)
+        if instruction_tokens is not None:
+            if self.inst_attn_dec2 is None:
+                raise RuntimeError("instruction_dim must be set when instruction_tokens are provided.")
+            x = self.inst_attn_dec2(x_map=x, instruction_tokens=instruction_tokens, instruction_mask=instruction_mask)
 
         x = F.interpolate(x, size=skip1.shape[-2:], mode="bilinear", align_corners=False)
         x = self.up1(x)
         x = self.fuse1(torch.cat([x, skip1], dim=1))
         x = x + self._resize_like(vis_bias_64, x.shape[-2:])
         x = self.dec1(x, cond)
+        if instruction_tokens is not None:
+            if self.inst_attn_dec1 is None:
+                raise RuntimeError("instruction_dim must be set when instruction_tokens are provided.")
+            x = self.inst_attn_dec1(x_map=x, instruction_tokens=instruction_tokens, instruction_mask=instruction_mask)
 
         residual = self.out_head(F.silu(self.out_norm(x), inplace=True))
         return flow_xt + residual

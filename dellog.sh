@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-RUN_ROOT="${RUN_DIR:-/home/intern2/fm2026/mrfm-intern/code_it_dino_llm/logs}"
+RUN_ROOT="${RUN_DIR:-/home/intern2/fm2026/dino/logs}"
 
 if [[ ! -d "$RUN_ROOT" ]]; then
   echo "[INFO] Run root not found: $RUN_ROOT"

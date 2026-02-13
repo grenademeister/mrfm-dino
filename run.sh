@@ -14,17 +14,17 @@ echo "[INFO] Current directory: $(pwd)"
 echo "[INFO] Log root: $LOG_ROOT"
 
 # export DATA_ROOTS="/fast_storage/intern/data/instruction_tuning/instruct_pix2pix_crop/accelerated_reconstruction,/fast_storage/intern/data/instruction_tuning/instruct_pix2pix_crop/denoising"
-export DATA_ROOTS="/fast_storage/intern/data/instruction_tuning/instruct_pix2pix_crop/accelerated_reconstruction"
+export DATA_ROOTS="/fast_storage/intern/data/instruction_tuning/instruct_pix2pix_crop/modality_conversion"
 
 
 export RUN_DIR="$LOG_ROOT"
 export TRAIN_ITER=1
 
 GPU="${GPU:-0,1,2}"
-TRAIN_BATCH="${TRAIN_BATCH:-80}"
-VALID_BATCH="${VALID_BATCH:-80}"
+TRAIN_BATCH="${TRAIN_BATCH:-32}"
+VALID_BATCH="${VALID_BATCH:-32}"
 TEST_RUN_STEPS="${TEST_RUN_STEPS:-0}"
-PRETRAINED_CKPT="${PRETRAINED_CKPT:-/home/intern2/fm2026/mrfm-intern/code_it_dino_llm/logs/00010_train/checkpoints/checkpoint_latest.ckpt}"
+PRETRAINED_CKPT="${PRETRAINED_CKPT:-/home/intern2/fm2026/dino/logs/00003_train/checkpoints/checkpoint_best.ckpt}"
 
 export CUDA_VISIBLE_DEVICES="$GPU"
 NUM_PROCESSES=$(awk -F',' '{print NF}' <<<"$GPU")
@@ -36,8 +36,7 @@ nohup "$ACCELERATE_PATH" launch \
   --train_batch "$TRAIN_BATCH" \
   --valid_batch "$VALID_BATCH" \
   --test_run_steps "$TEST_RUN_STEPS" \
-  --tag "code_it_dino_llm" \
-  --pretrained "$PRETRAINED_CKPT" \
+  --tag "dino" \
   --resume False \
   > "$LOG_ROOT/accelerate.out" 2>&1 &
 
@@ -48,10 +47,10 @@ sleep 1
 
 nohup "$TENSORBOARD_PATH" \
   --logdir "$LOG_ROOT" \
-  --port 6006 \
+  --port 6010 \
   --bind_all \
   > /dev/null 2>&1 &
 
-echo "[INFO] TensorBoard started on port 6006"
+echo "[INFO] TensorBoard started on port 6010"
 
 echo "[INFO] script finished."

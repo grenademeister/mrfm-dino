@@ -8,44 +8,16 @@ USER_NAME=$(whoami)
 LOG_ROOT="${RUN_DIR:-$ROOT_DIR/logs_baseline}"
 mkdir -p "$LOG_ROOT"
 
-PYTHON_PATH="/home/$USER_NAME/.conda/envs/fm/bin/python"
 ACCELERATE_PATH="/home/$USER_NAME/.conda/envs/fm/bin/accelerate"
 TENSORBOARD_PATH="/home/$USER_NAME/.conda/envs/fm/bin/tensorboard"
+DEFAULT_ACCELERATION_ROOT="/fast_storage/intern/data/instruction_tuning/instruct_pix2pix_crop/accelerated_reconstruction"
 
-if [[ -z "${DATA_ROOTS:-}" ]]; then
-  echo "[ERROR] DATA_ROOTS must be set and contain exactly one task root."
-  echo "[ERROR] Example: DATA_ROOTS=/fast_storage/.../instruct_pix2pix_crop/accelerated_reconstruction"
-  exit 1
-fi
-
-IFS=',' read -r -a RAW_ROOTS <<< "$DATA_ROOTS"
-ROOTS=()
-for raw in "${RAW_ROOTS[@]}"; do
-  trimmed=$(echo "$raw" | xargs)
-  if [[ -n "$trimmed" ]]; then
-    ROOTS+=("$trimmed")
-  fi
-done
-
-if [[ "${#ROOTS[@]}" -ne 1 ]]; then
-  echo "[ERROR] DATA_ROOTS must contain exactly one root, got ${#ROOTS[@]}: $DATA_ROOTS"
-  exit 1
-fi
-
-SINGLE_TASK_ROOT="${ROOTS[0]}"
-for split in train val test; do
-  if [[ ! -d "$SINGLE_TASK_ROOT/$split" ]]; then
-    echo "[ERROR] Missing split directory: $SINGLE_TASK_ROOT/$split"
-    exit 1
-  fi
-done
-
-export DATA_ROOTS="$SINGLE_TASK_ROOT"
+export DATA_ROOTS="${DATA_ROOTS:-$DEFAULT_ACCELERATION_ROOT}"
 export RUN_DIR="$LOG_ROOT"
 
 GPU="${GPU:-0}"
-TRAIN_BATCH="${TRAIN_BATCH:-16}"
-VALID_BATCH="${VALID_BATCH:-32}"
+TRAIN_BATCH="${TRAIN_BATCH:-128}"
+VALID_BATCH="${VALID_BATCH:-128}"
 TEST_RUN_STEPS="${TEST_RUN_STEPS:-0}"
 TB_PORT="${TB_PORT:-6007}"
 

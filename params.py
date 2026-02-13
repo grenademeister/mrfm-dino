@@ -88,7 +88,7 @@ class GeneralConfig:
     freeze_backbone_encoders: bool = False
 
     # Decoder v3
-    decoder_version: int = 3
+    decoder_version: int = 4
     decoder_latent_channels: int = 256
 
     # Rectified flow
