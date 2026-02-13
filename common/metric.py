@@ -1,54 +1,44 @@
+import numpy as np
 import torch
-from torch.nn import functional
+
+try:
+    from skimage.metrics import peak_signal_noise_ratio, structural_similarity
+except ImportError as exc:
+    raise ImportError(
+        "scikit-image is required for validation/test metrics. "
+        "Install it in your active env (e.g. `pip install scikit-image`)."
+    ) from exc
 
 IMG_DIM: int = 4
-EPS = 1e-6
+
+def _apply_channel_and_mask(
+    img: torch.Tensor,
+    ref: torch.Tensor,
+    mask: torch.Tensor | None,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    if img.shape[1] == 2:
+        img = torch.sqrt(img[:, :1, ...] ** 2 + img[:, 1:, ...] ** 2)
+        ref = torch.sqrt(ref[:, :1, ...] ** 2 + ref[:, 1:, ...] ** 2)
+
+    if mask is not None:
+        if mask.shape[1] == 2:
+            mask = torch.sqrt(mask[:, :1, ...] ** 2 + mask[:, 1:, ...] ** 2)
+        img = img * mask
+        ref = ref * mask
+
+    return img, ref
 
 
-class SSIMcal(torch.nn.Module):
-    def __init__(
-        self,
-        win_size: int = 11,
-        k1: float = 0.01,
-        k2: float = 0.03,
-    ):
-        super().__init__()
-        self.win_size = win_size
-        self.k1, self.k2 = k1, k2
-        self.register_buffer("w", torch.ones(1, 1, win_size, win_size) / win_size**2)
-        np = win_size**2
-        self.cov_norm = np / (np - 1)
-
-    def forward(
-        self,
-        img: torch.Tensor,
-        ref: torch.Tensor,
-        data_range: torch.Tensor,
-    ) -> torch.Tensor:
-        data_range = data_range[:, None, None, None]
-        C1 = (self.k1 * data_range) ** 2
-        C2 = (self.k2 * data_range) ** 2
-
-        ux = functional.conv2d(img, self.w.to(img.device))
-        uy = functional.conv2d(ref, self.w.to(img.device))
-        uxx = functional.conv2d(img * img, self.w.to(img.device))
-        uyy = functional.conv2d(ref * ref, self.w.to(img.device))
-        uxy = functional.conv2d(img * ref, self.w.to(img.device))
-
-        vx = self.cov_norm * (uxx - ux * ux)
-        vy = self.cov_norm * (uyy - uy * uy)
-        vxy = self.cov_norm * (uxy - ux * uy)
-
-        A1 = 2 * ux * uy + C1
-        A2 = 2 * vxy + C2
-        B1 = ux**2 + uy**2 + C1
-        B2 = vx + vy + C2
-
-        S = (A1 * A2) / (B1 * B2)
-        return torch.mean(S, dim=[2, 3], keepdim=True)
+def _sample_for_skimage(arr: np.ndarray) -> tuple[np.ndarray, int | None]:
+    sample = arr.astype(np.float64, copy=False)
+    if sample.shape[0] == 1:
+        return sample[0], None
+    return np.moveaxis(sample, 0, -1), -1
 
 
-ssim_cal = SSIMcal()
+def _safe_data_range(ref: np.ndarray) -> float:
+    data_range = float(ref.max() - ref.min())
+    return data_range if data_range > 0.0 else 1.0
 
 
 def calculate_ssim(
@@ -59,25 +49,29 @@ def calculate_ssim(
     if not (img.dim() == IMG_DIM and ref.dim() == IMG_DIM):
         raise ValueError("All tensors must be 4D.")
 
-    if mask is not None and (mask.dim() != IMG_DIM):
+    if mask is not None and mask.dim() != IMG_DIM:
         raise ValueError("Mask must be 4D.")
 
-    if img.shape[1] == 2:
-        img = torch.sqrt(img[:, :1, ...] ** 2 + img[:, 1:, ...] ** 2)
-        ref = torch.sqrt(ref[:, :1, ...] ** 2 + ref[:, 1:, ...] ** 2)
+    img, ref = _apply_channel_and_mask(img, ref, mask)
+    img_np = img.detach().cpu().numpy()
+    ref_np = ref.detach().cpu().numpy()
 
-    if mask is None:
-        img_mask = img
-        ref_mask = ref
-    else:
-        if mask.shape[1] == 2:
-            mask = torch.sqrt(mask[:, :1, ...] ** 2 + mask[:, 1:, ...] ** 2)
-        img_mask = img * mask
-        ref_mask = ref * mask
+    values: list[float] = []
+    for i in range(ref_np.shape[0]):
+        pred_i, channel_axis = _sample_for_skimage(img_np[i])
+        ref_i, _ = _sample_for_skimage(ref_np[i])
+        values.append(
+            float(
+                structural_similarity(
+                    ref_i,
+                    pred_i,
+                    data_range=_safe_data_range(ref_i),
+                    channel_axis=channel_axis,
+                )
+            )
+        )
 
-    ones = torch.ones(ref.shape[0], device=ref.device)
-    ssim = ssim_cal.forward(img_mask, ref_mask, ones)
-    return ssim
+    return torch.tensor(values, dtype=torch.float32, device=img.device).view(-1, 1, 1, 1)
 
 
 def calculate_psnr(
@@ -91,21 +85,22 @@ def calculate_psnr(
     if mask is not None and mask.dim() != IMG_DIM:
         raise ValueError("Mask must be 4D.")
 
-    if img.shape[1] == 2:
-        img = torch.sqrt(img[:, :1, ...] ** 2 + img[:, 1:, ...] ** 2)
-        ref = torch.sqrt(ref[:, :1, ...] ** 2 + ref[:, 1:, ...] ** 2)
+    img, ref = _apply_channel_and_mask(img, ref, mask)
+    img_np = img.detach().cpu().numpy()
+    ref_np = ref.detach().cpu().numpy()
 
-    if mask is not None:
-        if mask.shape[1] == 2:
-            mask = torch.sqrt(mask[:, :1, ...] ** 2 + mask[:, 1:, ...] ** 2)
+    values: list[float] = []
+    for i in range(ref_np.shape[0]):
+        pred_i, _ = _sample_for_skimage(img_np[i])
+        ref_i, _ = _sample_for_skimage(ref_np[i])
+        values.append(
+            float(
+                peak_signal_noise_ratio(
+                    ref_i,
+                    pred_i,
+                    data_range=_safe_data_range(ref_i),
+                )
+            )
+        )
 
-        img_mask = img * mask
-        ref_mask = ref * mask
-
-        mse = torch.sum((img_mask - ref_mask) ** 2, dim=(1, 2, 3)) / torch.sum(mask, dim=(1, 2, 3))
-    else:
-        mse = torch.mean(functional.mse_loss(img, ref, reduction="none"), dim=(1, 2, 3), keepdim=True)
-
-    img_max = torch.amax(ref, dim=(1, 2, 3), keepdim=True) + EPS
-    psnr = 10 * torch.log10(img_max**2 / (mse + EPS))
-    return psnr
+    return torch.tensor(values, dtype=torch.float32, device=img.device).view(-1, 1, 1, 1)
