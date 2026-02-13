@@ -64,13 +64,14 @@ class LISTFMConfig:
 class LISTFoundationModelBackbone(torch.nn.Module):
     listfmconfig: LISTFMConfig
     vision_encoder: VisionEncoder
-    bottleneck: Bottleneck
+    bottleneck: Bottleneck | None
     vision_decoder: VisionDecoder | None
 
     def __init__(
         self,
         listfmconfig: LISTFMConfig,
         use_vision_decoder: bool = False,
+        use_bottleneck: bool = True,
         dino_model_name: str = "facebook/dinov3-vitb16-pretrain-lvd1689m",
         dino_lora_cfg: dict | None = None,
         dino_input_is_normalized: bool = True,
@@ -91,13 +92,16 @@ class LISTFoundationModelBackbone(torch.nn.Module):
             **dino_lora_cfg,
         )
 
-        context_length = max((listfmconfig.vision_img_w // 16) ** 2, 1024)
-        self.bottleneck = Bottleneck(
-            width=listfmconfig.bottleneck_width,
-            layers=listfmconfig.bottleneck_layer,
-            heads=listfmconfig.bottleneck_head,
-            context_length=context_length,
-        )
+        if use_bottleneck:
+            context_length = max((listfmconfig.vision_img_w // 16) ** 2, 1024)
+            self.bottleneck = Bottleneck(
+                width=listfmconfig.bottleneck_width,
+                layers=listfmconfig.bottleneck_layer,
+                heads=listfmconfig.bottleneck_head,
+                context_length=context_length,
+            )
+        else:
+            self.bottleneck = None
 
         if use_vision_decoder:
             self.vision_decoder = VisionDecoder(
@@ -199,6 +203,8 @@ class LISTFoundationModelBackbone(torch.nn.Module):
     ) -> Tensor:
         validate_tensors([img_feat])
         validate_tensor_dimensions([img_feat], 4)
+        if self.bottleneck is None:
+            raise RuntimeError("Bottleneck is disabled for this model instance.")
 
         b, h, w, c = img_feat.shape
         vision_tokens = img_feat.reshape(b, h * w, c)

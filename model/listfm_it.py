@@ -28,6 +28,7 @@ class LISTFoundationModelIT(LISTFoundationModelBackbone):
         super().__init__(
             listfmconfig=listfmconfig,
             use_vision_decoder=use_vision_decoder,
+            use_bottleneck=False,
             dino_model_name=dino_model_name,
             dino_lora_cfg=dino_lora_cfg,
             dino_input_is_normalized=dino_input_is_normalized,
@@ -67,7 +68,6 @@ class LISTFoundationModelIT(LISTFoundationModelBackbone):
         instruction_llm_ids: Tensor,
         instruction_llm_mask: Tensor | None = None,
         grad_encoder: bool = True,
-        use_bottleneck: bool = True,
         flow_xt: Tensor | None = None,
         flow_t: Tensor | None = None,
     ) -> Tensor:
@@ -75,7 +75,6 @@ class LISTFoundationModelIT(LISTFoundationModelBackbone):
         validate_tensor_dimensions([img], 4)
         validate_tensor_dimensions([instruction_llm_ids], 2)
         validate_tensor_channels(img, self.listfmconfig.img_in_chan)
-        del use_bottleneck
 
         if flow_xt is None or flow_t is None:
             raise ValueError("flow_xt and flow_t must be provided for rectified-flow decoding.")
@@ -165,7 +164,7 @@ def load_from_ckpt(
 
         if module_name == "vision_decoder":
             decoder_ckpt_keys += 1
-        if module_name not in {"vision_encoder", "bottleneck", "vision_decoder", "qwen_instruction_encoder"}:
+        if module_name not in {"vision_encoder", "vision_decoder", "qwen_instruction_encoder"}:
             continue
         if module_name == "vision_decoder" and not use_vision_decoder_weights:
             continue

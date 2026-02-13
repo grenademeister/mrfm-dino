@@ -271,9 +271,6 @@ class Trainer:
         if not config.grad_encoder:
             for param in self.network.vision_encoder.parameters():
                 param.requires_grad_(False)
-        if not config.use_bottleneck:
-            for param in self.network.bottleneck.parameters():
-                param.requires_grad_(False)
 
         if self.accelerator.is_main_process:
             logger.info(separator())

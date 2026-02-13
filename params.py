@@ -60,7 +60,6 @@ class GeneralConfig:
 
     # Pretrained
     pretrained: str = "/fast_storage/intern/code/share/checkpoint_3m.ckpt"
-    use_bottleneck: bool = True
     grad_encoder: bool = True
     from_scratch: bool = False
 
