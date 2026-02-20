@@ -14,7 +14,7 @@ echo "[INFO] Current directory: $(pwd)"
 echo "[INFO] Log root: $LOG_ROOT"
 
 # export DATA_ROOTS="/fast_storage/intern/data/instruction_tuning/instruct_pix2pix_crop/accelerated_reconstruction,/fast_storage/intern/data/instruction_tuning/instruct_pix2pix_crop/denoising"
-export DATA_ROOTS="/fast_storage/intern/data/instruction_tuning/instruct_pix2pix_crop/modality_conversion"
+export DATA_ROOTS="/fast_storage/intern/data/instruction_tuning/instruct_pix2pix_crop/synthetic_lesion"
 
 
 export RUN_DIR="$LOG_ROOT"

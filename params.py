@@ -66,7 +66,7 @@ class GeneralConfig:
     # DINO vision encoder
     dino_model_name: str = "facebook/dinov3-vitb16-pretrain-lvd1689m"
     dino_adapter_path: str = ""
-    dino_lora_r: int = 1
+    dino_lora_r: int = 8
     dino_lora_alpha: int = 4
     dino_lora_dropout: float = 0.05
     dino_lora_target_modules: str = "q_proj,v_proj"
@@ -75,7 +75,7 @@ class GeneralConfig:
     # Qwen instruction encoder
     qwen_model_path: str = "Qwen/Qwen2.5-0.5B-Instruct"
     qwen_adapter_path: str = ""
-    qwen_lora_r: int = 1
+    qwen_lora_r: int = 8
     qwen_lora_alpha: int = 4
     qwen_lora_dropout: float = 0.05
     qwen_lora_target_modules: str = "q_proj,v_proj"

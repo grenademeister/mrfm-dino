@@ -85,7 +85,7 @@ def rectified_flow_sample(
     for i in range(steps):
         t = t_vals[i].view(1, 1, 1, 1).expand(img.shape[0], 1, 1, 1)
         t_next = t_vals[i + 1].view(1, 1, 1, 1).expand(img.shape[0], 1, 1, 1)
-        x_pred = model(
+        v_pred = model(
             img=img,
             instruction_llm_ids=instruction_llm_ids,
             instruction_llm_mask=instruction_llm_mask,
@@ -93,8 +93,6 @@ def rectified_flow_sample(
             flow_xt=z,
             flow_t=t.view(img.shape[0], 1),
         )
-        denom = (1.0 - t).clamp_min(t_eps)
-        v_pred = (x_pred - z) / denom
         z = z + (t_next - t) * v_pred
 
     return z
@@ -242,9 +240,7 @@ def save_checkpoint(
     os.makedirs(run_dir / "checkpoints", exist_ok=True)
     model = accelerator.unwrap_model(network)
     trainable_param_names = {
-        name
-        for name, param in model.named_parameters()
-        if param.requires_grad
+        name for name, param in model.named_parameters() if param.requires_grad
     }
     model_state_dict = {}
     for name, value in model.state_dict().items():
@@ -252,7 +248,10 @@ def save_checkpoint(
             continue
         if name.startswith("vision_encoder.encoder.") and "lora_" not in name.lower():
             continue
-        if name.startswith("qwen_instruction_encoder.model.") and "lora_" not in name.lower():
+        if (
+            name.startswith("qwen_instruction_encoder.model.")
+            and "lora_" not in name.lower()
+        ):
             continue
         model_state_dict[name] = value
     payload = {
@@ -261,7 +260,9 @@ def save_checkpoint(
         "epoch": epoch_idx,
         "optim_state_dict": optim.state_dict() if optim is not None else None,
     }
-    accelerator.save(payload, run_dir / f"checkpoints/checkpoint_{checkpoint_name}.ckpt")
+    accelerator.save(
+        payload, run_dir / f"checkpoints/checkpoint_{checkpoint_name}.ckpt"
+    )
 
 
 def save_result_to_mat(
@@ -317,13 +318,15 @@ def train_epoch(
         if max_steps is not None and step_count >= max_steps:
             break
 
-        input_img, label, instruction_llm_ids, instruction_llm_mask, _task_names = _prepare_batch(data, accelerator.device)
+        input_img, label, instruction_llm_ids, instruction_llm_mask, _task_names = (
+            _prepare_batch(data, accelerator.device)
+        )
 
         with accelerator.accumulate(network):
             optim.zero_grad()
             img_cnt_minibatch = input_img.shape[0]
             flow_t = sample_flow_t(batch=img_cnt_minibatch, device=accelerator.device)
-            _flow_v, flow_xt = make_flow_pair(label=label, t=flow_t)
+            flow_v, flow_xt = make_flow_pair(label=label, t=flow_t)
 
             output = network(
                 img=input_img,
@@ -333,7 +336,7 @@ def train_epoch(
                 flow_xt=flow_xt,
                 flow_t=flow_t.view(img_cnt_minibatch, 1),
             )
-            loss = torch.mean(loss_func(output, label), dim=(1, 2, 3), keepdim=True)
+            loss = torch.mean(loss_func(output, flow_v), dim=(1, 2, 3), keepdim=True)
             loss_mean = torch.mean(loss)
 
             accelerator.backward(loss_mean)
@@ -344,7 +347,11 @@ def train_epoch(
             local_losses.extend(gathered.cpu().tolist())
             if tb_log_batch:
                 global_step = epoch * max(total_batches, 1) + batch_idx
-                batch_loss = float(gathered.float().mean().cpu().item()) if gathered.numel() > 0 else 0.0
+                batch_loss = (
+                    float(gathered.float().mean().cpu().item())
+                    if gathered.numel() > 0
+                    else 0.0
+                )
                 accelerator.log({"train/loss_batch": batch_loss}, step=global_step)
 
         step_count += 1
@@ -390,7 +397,9 @@ def test_part(
         if max_batches is not None and batch_idx >= max_batches:
             break
 
-        input_img, label, instruction_llm_ids, instruction_llm_mask, task_names = _prepare_batch(data, accelerator.device)
+        input_img, label, instruction_llm_ids, instruction_llm_mask, task_names = (
+            _prepare_batch(data, accelerator.device)
+        )
 
         with torch.no_grad():
             output = rectified_flow_sample(
@@ -454,14 +463,18 @@ def test_part(
 
     task_records = local_task_records
     if accelerator.num_processes > 1 and dist.is_available() and dist.is_initialized():
-        gathered_records: list[list[tuple[str, float, float, float]] | None] = [None] * accelerator.num_processes
+        gathered_records: list[list[tuple[str, float, float, float]] | None] = [
+            None
+        ] * accelerator.num_processes
         dist.all_gather_object(gathered_records, local_task_records)
         task_records = []
         for records in gathered_records:
             if records:
                 task_records.extend(records)
 
-    task_values: dict[str, dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
+    task_values: dict[str, dict[str, list[float]]] = defaultdict(
+        lambda: defaultdict(list)
+    )
     if accelerator.is_main_process:
         for task_name, loss_val, psnr_val, ssim_val in task_records:
             task_values[task_name]["loss"].append(loss_val)
@@ -487,7 +500,9 @@ def test_part(
                 logger.info(f"--- {task_name} ---")
                 for key in ("loss", "psnr", "ssim"):
                     mean, std = _mean_std(task_values[task_name][key])
-                    logger.info(f"{tb_prefix}/{task_name}/{key}: {mean:0.3e} + {std:0.3e}")
+                    logger.info(
+                        f"{tb_prefix}/{task_name}/{key}: {mean:0.3e} + {std:0.3e}"
+                    )
                     accelerator.log(
                         {
                             f"{tb_prefix}/{task_name}/{key}": mean,

@@ -245,7 +245,7 @@ class DataWrapper(Dataset):
         img = self.transform(Image.open(sample["image"]).convert("L"))
         tgt = self.transform(Image.open(sample["label"]).convert("L"))
 
-        if self.training_mode:
+        if self.training_mode and False:  # temporarily disable flip augmentation
             if random.random() < prob_half:
                 img = torch.flip(img, dims=[2])
                 tgt = torch.flip(tgt, dims=[2])

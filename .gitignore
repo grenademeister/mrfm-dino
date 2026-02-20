@@ -2,8 +2,12 @@
 *.pyc
 nohup.out
 logs/
+logs_classic/
+logs_ip2p/
 log/
 logs_baseline/
 *.log
 *.png
 *.mat
+.prepared_data/
+__pycache__/
